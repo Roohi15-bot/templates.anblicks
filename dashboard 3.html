@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Anblicks RMG Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+
+<div id="dashboardData"
+     hidden
+     data-skill-categories='{{ skill_categories | tojson | e }}'
+     data-employee-drill='{{ employee_drill_data | tojson | e }}'
+     data-dept-util='{{ dept_util_data | tojson | e }}'
+     data-utilization-drill='{{ utilization_drill_data | tojson | e }}'
+     data-bench-drill='{{ bench_drill_data | tojson | e }}'
+     data-bench-buckets='{{ bench_bucket_data | tojson | e }}'>
+</div>
+
+<div class="container-fluid dashboard-wrapper">
+
+    <header>
+        <div class="top-section">
+            <div class="dashboard-title-section">
+                <div>
+                    <h1>Anblicks Resource Management</h1>
+
+                    <p class="logged-user">
+                        {{ session.get("user_email") }}
+                        <span>{{ session.get("role") }}</span>
+                    </p>
+                </div>
+
+                    <form action="{{ url_for('logout') }}" method="GET">
+                        <button type="submit" class="logout-btn">
+                            Logout
+                        </button>
+                    </form>
+            </div>
+
+            <div class="kpi-box">
+                <button type="button" class="kpi-card" onclick="openKpiDrill('employees')">
+                    <h2>{{ headcount }}</h2>
+                    <p>TOTAL EMPLOYEES</p>
+                </button>
+                <button type="button" class="kpi-card" onclick="openKpiDrill('utilization')">
+                    <h2>{{ avg_utilization }}%</h2>
+                    <p>AVG. UTILIZATION</p>
+                </button>
+                <button type="button" class="kpi-card" onclick="openKpiDrill('bench')">
+                    <h2>{{ bench_count }}</h2>
+                    <p>ON BENCH</p>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <hr>
+
+    <form class="search-section">
+        <input
+            type="search"
+            id="searchBox"
+            class="search-input"
+            placeholder="Search by name or skill"
+            oninput="filterEmployees()">
+    </form>
+
+    <!-- BROWSE BY CATEGORY -->
+    <div class="filter-block category-filter-block">
+        <p class="filter-title">BROWSE BY CATEGORY</p>
+
+        <div class="category-container">
+            <button type="button"
+                    class="chip category-filter-chip active"
+                    onclick="clearCategoryAndSkill(this)">
+                All
+            </button>
+
+            {% for category, skills in skill_categories.items() %}
+            <button type="button"
+                    class="chip category-filter-chip"
+                    onclick="showCategorySkills('{{ category }}', this)">
+                {{ category }}
+            </button>
+            {% endfor %}
+        </div>
+
+        <div id="selectedSkills" class="selected-skills-box"></div>
+        <div id="chosenSkillsBox" class="chosen-skills-box"></div>
+    </div>
+
+    <hr>
+
+    <div class="filter-block">
+        <p class="filter-title">STATUS</p>
+
+      {% for s in ["All", "Utilized", "Under Utilized", "Over Utilized", "On Bench"] %}
+        <button type="button"
+                class="chip {% if s == 'All' %}active{% endif %}"
+                onclick="setStatusFilter('{{ s }}', this)">
+            {{ s }}
+        </button>
+        {% endfor %}
+    </div>
+
+    <hr>
+
+    <div class="filter-block">
+        <p class="filter-title">DEPARTMENT</p>
+
+        <button type="button" class="chip active" onclick="setDepartmentFilter('All', this)">
+            All
+        </button>
+
+        {% for dept in departments %}
+        <button type="button" class="chip" onclick="setDepartmentFilter('{{ dept.Department }}', this)">
+            {{ dept.Department }}
+        </button>
+        {% endfor %}
+    </div>
+
+    <div class="records-line">
+        <span id="visibleCount">{{ total_records }}</span> records
+    </div>
+
+    <div class="row g-4 employee-grid">
+
+        {% for emp in employees %}
+        <div class="col-md-4 employee-item"
+             onclick="openEmployeePanel(this)"
+             data-search="{{ emp.EmployeeName }} {{ emp.Skills or '' }}"
+             data-status="{{ emp.Status }}"
+             data-department="{{ emp.Department }}"
+             data-skills="{{ emp.Skills or '' }}"
+             data-categories="{{ emp.SkillCategories or '' }}"
+             data-name="{{ emp.EmployeeName }}"
+             data-id="{{ emp.EmployeeID }}"
+             data-email="{{ emp.Email }}"
+             data-designation="{{ emp.Designation }}"
+             data-departmentname="{{ emp.Department }}"
+             data-location="{{ emp.Location }}"
+             data-businessunit="{{ emp.BusinessUnit }}"
+             data-employmentstatus="{{ emp.EmploymentStatus }}"
+             data-experience="{{ emp.TotalExperience }}"
+             data-manager="{{ emp.ReportingManager }}"
+             data-utilization="{{ emp.AllocationPercentage }}"
+             data-active-projects='{{ emp.ActiveProjectList | tojson | e }}'
+             data-timeline-health="{{ emp.TimelineHealth }}"
+             data-nearest-project="{{ emp.NearestProjectName }}"
+             data-nearest-end-date="{{ emp.NearestProjectEndDate }}"
+             data-nearest-days="{{ emp.NearestProjectDaysRemaining if emp.NearestProjectDaysRemaining is not none else '' }}"
+             data-project=""
+             data-role="{{ emp.EmployeeRole }}"
+             data-projectstatus="{{ emp.ProjectStatus }}"
+             data-billable="{{ emp.BillableStatus }}"
+             data-certifications="{{ emp.Certifications }}"
+             data-courses="{{ emp.Courses }}"
+             data-performance="{{ emp.PerformanceRating }}"
+             data-awards="{{ emp.AwardsRecognition }}"
+             data-history="{{ emp.ProjectHistory }}">
+
+            <div class="employee-card">
+
+                <div class="card-top">
+                    <div class="avatar">{{ emp.Initials }}</div>
+
+                    <div>
+                        <h5>{{ emp.EmployeeName }}</h5>
+                        <p>{{ emp.Designation }}</p>
+                    </div>
+
+                    <span class="status-badge
+                    {% if emp.Status == 'On Bench' %}
+                        bench
+                    {% elif emp.Status == 'Under Utilized' %}
+                        underutilized
+                    {% elif emp.Status == 'Over Utilized' %}
+                        overutilized
+                    {% else %}
+                        utilized
+                    {% endif %}">
+                    {{ emp.Status }}
+                    </span>
+                </div>
+
+                <div class="meta">
+                    <span>🏢 {{ emp.Department }}</span>
+                    <span>📍 {{ emp.Location }}</span>
+                </div>
+
+                <div class="card-stacked-allocation-bar">
+                    {% if emp.ActiveProjectList %}
+                        {% for project in emp.ActiveProjectList %}
+                            <div class="allocation-segment project-color-{{ loop.index0 % 6 + 1 }}"
+                                 data-project-allocation="{{ project.AllocationPercentage }}"
+                                 data-total-allocation="{{ emp.AllocationPercentage }}"
+                                 title="{{ project.ProjectName }} - {{ project.AllocationPercentage }}%">
+                            </div>
+                        {% endfor %}
+                    {% else %}
+                        <div class="allocation-segment-empty"></div>
+                    {% endif %}
+                </div>
+
+                <p class="util-text">{{ emp.AllocationPercentage }}% utilized</p>
+
+                {% if emp.ActiveProjectList %}
+                <div class="card-project-colors">
+                    {% for project in emp.ActiveProjectList[:3] %}
+                    <span>
+                        <i class="project-dot project-color-{{ loop.index0 % 6 + 1 }}"></i>
+                        {{ project.ProjectName }} {{ project.AllocationPercentage }}%
+                    </span>
+                    {% endfor %}
+                </div>
+
+                <div class="timeline-health-card health-{{ emp.TimelineHealth|lower|replace(' ', '-') }}">
+                    <div class="timeline-health-card-top">
+                        <span>Project Timeline</span>
+                        <strong>{{ emp.TimelineHealth }}</strong>
+                    </div>
+                    <div class="timeline-health-strip"></div>
+                    <small>
+                        {{ emp.NearestProjectName }} ·
+                        {% if emp.NearestProjectDaysRemaining is none %}
+                            end date not set
+                        {% elif emp.NearestProjectDaysRemaining == 0 %}
+                            ends today
+                        {% elif emp.NearestProjectDaysRemaining == 1 %}
+                            1 day remaining
+                        {% else %}
+                            {{ emp.NearestProjectDaysRemaining }} days remaining
+                        {% endif %}
+                    </small>
+                </div>
+                {% endif %}
+
+                <div class="skills-list">
+    {% for skill in emp.SkillList[:3] %}
+        <span>{{ skill }}</span>
+    {% endfor %}
+
+    {% for skill in emp.SkillList[3:] %}
+        <span class="hidden-skill">{{ skill }}</span>
+    {% endfor %}
+
+    {% if emp.SkillList|length > 3 %}
+        <button type="button"
+                class="more-skills-btn"
+                onclick="toggleSkills(event, this)">
+            +{{ emp.SkillList|length - 3 }}
+        </button>
+    {% endif %}
+</div>
+
+            </div>
+        </div>
+        {% endfor %}
+
+    </div>
+
+</div>
+
+<div class="overlay" id="overlay" onclick="closeEmployeePanel()"></div>
+
+<div class="side-panel" id="sidePanel">
+    <button class="close-btn" onclick="closeEmployeePanel()">×</button>
+    <div id="panelContent"></div>
+</div>
+
+<div class="kpi-modal-overlay" id="kpiModalOverlay" onclick="closeKpiDrill()"></div>
+<div class="kpi-modal" id="kpiModal">
+    <div class="kpi-modal-header">
+        <h3 id="kpiModalTitle">Drill Down</h3>
+        <button type="button" onclick="closeKpiDrill()">×</button>
+    </div>
+    <div class="kpi-modal-body" id="kpiModalBody"></div>
+</div>
+
+<script>
+let selectedSkills = [];
+let selectedStatus = "All";
+let selectedDepartment = "All";
+let selectedCategory = "All";
+
+const dashboardData = document.getElementById("dashboardData");
+
+function parseDashboardData(attributeName, fallbackValue) {
+    try {
+        return JSON.parse(dashboardData.getAttribute(attributeName) || fallbackValue);
+    } catch (error) {
+        console.error(`Unable to parse ${attributeName}:`, error);
+        return JSON.parse(fallbackValue);
+    }
+}
+
+const skillCategories = parseDashboardData("data-skill-categories", "{}");
+const employeeDrillData = parseDashboardData("data-employee-drill", "[]");
+const deptUtilData = parseDashboardData("data-dept-util", "[]");
+const utilizationDrillData = parseDashboardData("data-utilization-drill", "[]");
+const benchDrillData = parseDashboardData("data-bench-drill", "[]");
+const benchBucketData = parseDashboardData("data-bench-buckets", "{}");
+
+function initializeAllocationBars() {
+    document.querySelectorAll(".card-stacked-allocation-bar .allocation-segment").forEach(segment => {
+        const projectAllocation = Number(segment.dataset.projectAllocation || 0);
+        const totalAllocation = Number(segment.dataset.totalAllocation || 0);
+        const width = totalAllocation > 100 && totalAllocation > 0
+            ? (projectAllocation / totalAllocation) * 100
+            : projectAllocation;
+
+        segment.style.width = `${Math.max(0, Math.min(width, 100))}%`;
+    });
+}
+
+document.addEventListener("DOMContentLoaded", initializeAllocationBars);
+
+function showCategorySkills(categoryName, button) {
+    selectedCategory = categoryName;
+
+    // Keep skills selected from previously opened categories.
+    updateChosenSkillsBox();
+
+    const categoryButtons = document.querySelectorAll(".category-filter-chip");
+    categoryButtons.forEach(chip => chip.classList.remove("active"));
+    button.classList.add("active");
+
+    const selectedSkillsBox = document.getElementById("selectedSkills");
+    selectedSkillsBox.innerHTML = "";
+
+    const skills = skillCategories[categoryName] || [];
+
+    skills.forEach(skill => {
+        const skillButton = document.createElement("button");
+        skillButton.type = "button";
+        skillButton.className = "chip skill-filter-chip";
+        skillButton.innerHTML = skill.name + " (" + skill.count + ")";
+
+        // Restore the active state when revisiting a category.
+        if (selectedSkills.includes(skill.name)) {
+            skillButton.classList.add("active");
+        }
+
+        skillButton.onclick = function () {
+            setSkillFilter(skill.name, skillButton);
+        };
+
+        selectedSkillsBox.appendChild(skillButton);
+    });
+
+    filterEmployees();
+}
+
+function clearCategoryAndSkill(button) {
+    selectedCategory = "All";
+    selectedSkills = [];
+    updateChosenSkillsBox();
+
+    const categoryButtons = document.querySelectorAll(".category-filter-chip");
+    categoryButtons.forEach(chip => chip.classList.remove("active"));
+    button.classList.add("active");
+
+    document.getElementById("selectedSkills").innerHTML = "";
+
+    filterEmployees();
+}
+
+function setSkillFilter(skill, button) {
+    if (selectedSkills.includes(skill)) {
+        selectedSkills = selectedSkills.filter(s => s !== skill);
+        button.classList.remove("active");
+    } else {
+        selectedSkills.push(skill);
+        button.classList.add("active");
+    }
+
+    updateChosenSkillsBox();
+    filterEmployees();
+}
+function updateChosenSkillsBox() {
+    const box = document.getElementById("chosenSkillsBox");
+    box.innerHTML = "";
+
+    selectedSkills.forEach(skill => {
+        const selectedBtn = document.createElement("button");
+        selectedBtn.type = "button";
+        selectedBtn.className = "selected-skill-chip";
+        selectedBtn.innerHTML = skill + " ×";
+
+        selectedBtn.onclick = function () {
+            selectedSkills = selectedSkills.filter(s => s !== skill);
+
+            document.querySelectorAll(".skill-filter-chip").forEach(btn => {
+                if (btn.innerText.startsWith(skill + " ")) {
+                    btn.classList.remove("active");
+                }
+            });
+
+            updateChosenSkillsBox();
+            filterEmployees();
+        };
+
+        box.appendChild(selectedBtn);
+    });
+}
+
+function setStatusFilter(status, button) {
+    selectedStatus = status;
+    setActive(button);
+    filterEmployees();
+}
+
+function setDepartmentFilter(department, button) {
+    selectedDepartment = department;
+    setActive(button);
+    filterEmployees();
+}
+
+function setActive(button) {
+    const parent = button.parentElement;
+    const chips = parent.querySelectorAll(".chip");
+
+    chips.forEach(chip => chip.classList.remove("active"));
+    button.classList.add("active");
+}
+
+function filterEmployees() {
+    const searchValue = document
+        .getElementById("searchBox")
+        .value
+        .toLowerCase()
+        .trim();
+
+    const employees = document.querySelectorAll(".employee-item");
+    let visibleCount = 0;
+
+    const searchSkills = searchValue
+        .split(",")
+        .map(skill => skill.trim().toLowerCase())
+        .filter(skill => skill !== "");
+
+    employees.forEach(employee => {
+        const searchText = (employee.dataset.search || "").toLowerCase();
+        const status = employee.dataset.status || "";
+        const department = employee.dataset.department || "";
+        const skills = (employee.dataset.skills || "").toLowerCase();
+        const categories = (employee.dataset.categories || "").toLowerCase();
+
+        const employeeSkillsArray = skills
+            .split(",")
+            .map(skill => skill.trim())
+            .filter(skill => skill !== "");
+
+        const employeeCategoriesArray = categories
+            .split(",")
+            .map(category => category.trim())
+            .filter(category => category !== "");
+
+        let searchMatch = true;
+
+        if (searchValue !== "") {
+            if (searchValue.includes(",")) {
+                searchMatch = searchSkills.every(searchSkill =>
+                    employeeSkillsArray.includes(searchSkill)
+                );
+            } else {
+                searchMatch = searchText.includes(searchValue);
+            }
+        }
+
+        const statusMatch =
+            selectedStatus === "All" ||
+            status === selectedStatus;
+
+        const departmentMatch =
+            selectedDepartment === "All" ||
+            department === selectedDepartment;
+
+        const categoryMatch =
+            selectedCategory === "All" ||
+            employeeCategoriesArray.includes(
+                selectedCategory.toLowerCase()
+            );
+
+        const skillMatch =
+            selectedSkills.length === 0 ||
+            selectedSkills.every(selectedSkill =>
+                employeeSkillsArray.includes(
+                    selectedSkill.toLowerCase()
+                )
+            );
+
+        if (
+            searchMatch &&
+            statusMatch &&
+            departmentMatch &&
+            categoryMatch &&
+            skillMatch
+        ) {
+            employee.style.display = "block";
+            visibleCount++;
+        } else {
+            employee.style.display = "none";
+        }
+    });
+
+    document.getElementById("visibleCount").innerText = visibleCount;
+}
+
+function openEmployeePanel(card) {
+    const panel = document.getElementById("sidePanel");
+    const overlay = document.getElementById("overlay");
+    const content = document.getElementById("panelContent");
+
+    const utilizationValue = Number(card.dataset.utilization || 0);
+
+    let activeProjects = [];
+    try {
+        activeProjects = JSON.parse(card.dataset.activeProjects || "[]");
+    } catch (error) {
+        activeProjects = [];
+    }
+
+    const totalProjectAllocation = activeProjects.reduce((total, project) => {
+        return total + Number(project.AllocationPercentage || 0);
+    }, 0);
+
+    const maxBarValue = totalProjectAllocation > 100 ? totalProjectAllocation : 100;
+
+    let allocationSegmentsHTML = "";
+    let allocationDetailsHTML = "";
+
+    if (activeProjects.length > 0) {
+        activeProjects.forEach((project, index) => {
+            const projectAllocation = Number(project.AllocationPercentage || 0);
+            const segmentWidth = (projectAllocation / maxBarValue) * 100;
+            const colorClass = "project-color-" + ((index % 6) + 1);
+
+            allocationSegmentsHTML += `
+                <div class="allocation-segment ${colorClass}"
+                     style="width:${segmentWidth}%"
+                     title="${project.ProjectName} - ${projectAllocation}%">
+                </div>
+            `;
+
+            const hasEndDate =
+                project.ProjectEndDate &&
+                project.DaysRemaining !== null &&
+                project.DaysRemaining !== undefined;
+
+            const daysRemaining = hasEndDate
+                ? Number(project.DaysRemaining)
+                : null;
+
+            let remainingText = "End date not set";
+
+            if (daysRemaining !== null) {
+                remainingText = `${daysRemaining} days remaining`;
+
+                if (daysRemaining === 0) {
+                    remainingText = "Ends today";
+                } else if (daysRemaining === 1) {
+                    remainingText = "1 day remaining";
+                }
+            }
+
+            const healthClass = String(project.ProjectHealth || "On Track")
+                .toLowerCase()
+                .replaceAll(" ", "-");
+
+            allocationDetailsHTML += `
+                <div class="allocation-project-row allocation-project-health-row">
+                    <div class="allocation-project-left">
+                        <span class="project-dot ${colorClass}"></span>
+                        <div>
+                            <p class="allocation-project-name">${project.ProjectName || "Unnamed Project"}</p>
+                            <p class="allocation-project-role">${project.EmployeeRole || "N/A"}</p>
+                            <p class="allocation-project-date">Ends: ${project.ProjectEndDate || "N/A"} · ${remainingText}</p>
+                            <div class="project-health-line health-${healthClass}">
+                                <div class="project-health-fill"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="project-health-side">
+                        <strong>${projectAllocation}%</strong>
+                        <span class="project-health-badge health-${healthClass}">${project.ProjectHealth || "On Track"}</span>
+                    </div>
+                </div>
+            `;
+        });
+    } else {
+        allocationSegmentsHTML = `<div class="allocation-segment-empty"></div>`;
+        allocationDetailsHTML = `<p class="no-active-projects">No projects in progress</p>`;
+    }
+
+    const skillsArray = (card.dataset.skills || "")
+        .split(",")
+        .map(skill => skill.trim())
+        .filter(skill => skill !== "");
+
+    let skillsHTML = "";
+    if (skillsArray.length > 0) {
+        skillsArray.forEach(skill => {
+            skillsHTML += `<span>${skill}</span>`;
+        });
+    } else {
+        skillsHTML = `<p>No skills available</p>`;
+    }
+
+    content.innerHTML = `
+        <div class="panel-top">
+            <button class="back-btn" onclick="closeEmployeePanel()">← Back to roster</button>
+        </div>
+
+        <div class="panel-header">
+            <div class="panel-avatar">${getInitials(card.dataset.name)}</div>
+            <div>
+                <h3>${card.dataset.name || "N/A"}</h3>
+                <p>${card.dataset.designation || "No designation"} · ${card.dataset.departmentname || "N/A"}</p>
+                <p class="panel-small">📍 ${card.dataset.location || "N/A"} &nbsp; ✉ ${card.dataset.email || "N/A"}</p>
+            </div>
+        </div>
+
+        <div class="details-section">
+            <h5>💼 CURRENT ALLOCATION</h5>
+
+            <div class="stacked-allocation-bar">
+                ${allocationSegmentsHTML}
+            </div>
+
+            <p class="util-text">${totalProjectAllocation}% utilized</p>
+
+            <div class="allocation-project-list">
+                ${allocationDetailsHTML}
+            </div>
+        </div>
+
+        <div class="details-section">
+            <h5>📈 SKILLS</h5>
+            <div class="panel-skills-list">
+                ${skillsHTML}
+            </div>
+        </div>
+
+        <div class="details-section">
+            <h5>📋 BASIC DETAILS</h5>
+            <div class="two-column-details">
+                <p><b>Employee ID:</b> ${card.dataset.id || "N/A"}</p>
+                <p><b>Business Unit:</b> ${card.dataset.businessunit || "N/A"}</p>
+                <p><b>Experience:</b> ${card.dataset.experience || "N/A"} years</p>
+                <p><b>Manager:</b> ${card.dataset.manager || "N/A"}</p>
+                <p><b>Employment:</b> ${card.dataset.employmentstatus || "N/A"}</p>
+                <p><b>Department:</b> ${card.dataset.departmentname || "N/A"}</p>
+            </div>
+        </div>
+
+        <div class="details-section">
+            <h5>🎖 CERTIFICATIONS</h5>
+            <div class="project-box">${card.dataset.certifications || "No certifications available"}</div>
+        </div>
+
+        <div class="details-section two-column-section">
+            <div>
+                <h5>🎓 COURSES</h5>
+                <p>${card.dataset.courses || "No courses available"}</p>
+            </div>
+            <div>
+                <h5>⭐ PERFORMANCE</h5>
+                <p>${card.dataset.performance || "No rating available"}</p>
+            </div>
+        </div>
+
+        <div class="details-section two-column-section">
+            <div>
+                <h5>🏆 AWARDS</h5>
+                <p>${card.dataset.awards || "No awards available"}</p>
+            </div>
+            <div>
+                <h5>📁 PROJECT HISTORY</h5>
+                <p>${card.dataset.history || "No project history available"}</p>
+            </div>
+        </div>
+    `;
+
+    overlay.classList.add("show-overlay");
+    panel.classList.add("show-panel");
+}
+
+function closeEmployeePanel() {
+    document.getElementById("overlay").classList.remove("show-overlay");
+    document.getElementById("sidePanel").classList.remove("show-panel");
+}
+
+function getInitials(name) {
+    if (!name) return "NA";
+    return name.split(" ").slice(0, 2).map(word => word[0]).join("").toUpperCase();
+}
+function toggleSkills(event, button) {
+    event.stopPropagation();
+
+    const skillsList = button.parentElement;
+    const hiddenSkills = skillsList.querySelectorAll(".hidden-skill");
+
+    hiddenSkills.forEach(skill => {
+        skill.classList.toggle("show-skill");
+    });
+
+    if (button.innerText.startsWith("+")) {
+        button.innerText = "Show Less";
+    } else {
+        button.innerText = "+" + hiddenSkills.length;
+    }
+}
+
+function openKpiDrill(type) {
+    const modal = document.getElementById("kpiModal");
+    const overlay = document.getElementById("kpiModalOverlay");
+    const title = document.getElementById("kpiModalTitle");
+    const body = document.getElementById("kpiModalBody");
+
+    if (type === "employees") {
+        title.innerText = "Total Employees";
+        body.innerHTML = renderTotalEmployeesDrill();
+    } else if (type === "utilization") {
+        title.innerText = "Average Utilization";
+        body.innerHTML = renderUtilizationDrill();
+    } else if (type === "bench") {
+        title.innerText = "On Bench";
+        body.innerHTML = renderBenchDrill();
+    }
+
+    overlay.classList.add("show-kpi-modal-overlay");
+    modal.classList.add("show-kpi-modal");
+}
+
+function closeKpiDrill() {
+    document.getElementById("kpiModalOverlay").classList.remove("show-kpi-modal-overlay");
+    document.getElementById("kpiModal").classList.remove("show-kpi-modal");
+}
+
+function renderTotalEmployeesDrill() {
+    let rows = "";
+    let currentDepartment = "";
+    let departmentCounts = {};
+
+    employeeDrillData.forEach(emp => {
+        const dept = emp.Department || "No Department";
+        departmentCounts[dept] = (departmentCounts[dept] || 0) + 1;
+    });
+
+    employeeDrillData.forEach(emp => {
+        const dept = emp.Department || "No Department";
+
+        if (dept !== currentDepartment) {
+            currentDepartment = dept;
+
+            rows += `
+                <tr class="department-group-row">
+                    <td colspan="4">${dept} (${departmentCounts[dept]} employees)</td>
+                </tr>
+            `;
+        }
+
+        rows += `
+            <tr>
+                <td>${emp.EmployeeID || "N/A"}</td>
+                <td>${emp.EmployeeName || "N/A"}</td>
+                <td>${emp.Department || "N/A"}</td>
+                <td>${emp.Designation || "N/A"}</td>
+            </tr>
+        `;
+    });
+
+    return `
+        <div class="drill-summary-box">
+            <strong>${employeeDrillData.length}</strong>
+            <span>Total employee records</span>
+        </div>
+
+        <div class="drill-table-wrapper">
+            <table class="drill-table">
+                <thead>
+                    <tr>
+                        <th>Employee ID</th>
+                        <th>Employee Name</th>
+                        <th>Department</th>
+                        <th>Designation</th>
+                    </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>
+    `;
+}
+
+function renderUtilizationDrill() {
+    let chartHTML = "";
+    let employeeRows = "";
+
+    deptUtilData.forEach(dept => {
+        const value = Number(dept.AvgUtilization || 0);
+        const barWidth = value > 100 ? 100 : value;
+
+        chartHTML += `
+            <div class="util-chart-row">
+                <div class="util-chart-label">${dept.Department || "N/A"}</div>
+                <div class="util-chart-track">
+                    <div class="util-chart-fill" style="width:${barWidth}%"></div>
+                </div>
+                <strong>${value}%</strong>
+            </div>
+        `;
+    });
+
+    utilizationDrillData.forEach(emp => {
+        employeeRows += `
+            <tr>
+                <td>${emp.EmployeeID || "N/A"}</td>
+                <td>${emp.EmployeeName || "N/A"}</td>
+                <td>${emp.Department || "N/A"}</td>
+                <td>${emp.Designation || "N/A"}</td>
+                <td><b>${emp.Utilization || 0}%</b></td>
+            </tr>
+        `;
+    });
+
+    return `
+        <h4 class="drill-subtitle">Department-wise Utilization</h4>
+        <div class="util-chart-box">${chartHTML}</div>
+
+        <h4 class="drill-subtitle">Employee-wise Utilization</h4>
+        <div class="drill-table-wrapper">
+            <table class="drill-table">
+                <thead>
+                    <tr>
+                        <th>Employee ID</th>
+                        <th>Employee Name</th>
+                        <th>Department</th>
+                        <th>Designation</th>
+                        <th>Utilization</th>
+                    </tr>
+                </thead>
+                <tbody>${employeeRows}</tbody>
+            </table>
+        </div>
+    `;
+}
+
+function renderBenchDrill() {
+    let bucketHTML = "";
+    let rows = "";
+
+    Object.keys(benchBucketData).forEach(bucket => {
+        bucketHTML += `
+            <div class="bench-bucket-card">
+                <strong>${benchBucketData[bucket]}</strong>
+                <span>${bucket}</span>
+            </div>
+        `;
+    });
+
+    benchDrillData.forEach(emp => {
+        const benchDays = emp.BenchDays === null || emp.BenchDays === undefined ? "Not Available" : emp.BenchDays + " days";
+
+        rows += `
+            <tr>
+                <td>${emp.EmployeeID || "N/A"}</td>
+                <td>${emp.EmployeeName || "N/A"}</td>
+                <td>${emp.Department || "N/A"}</td>
+                <td>${emp.Designation || "N/A"}</td>
+                <td>${benchDays}</td>
+                <td>${emp.BenchBucket || "Not Available"}</td>
+            </tr>
+        `;
+    });
+
+    return `
+        <h4 class="drill-subtitle">Bench Duration</h4>
+        <div class="bench-bucket-grid">${bucketHTML}</div>
+
+        <h4 class="drill-subtitle">Bench Employee List</h4>
+        <div class="drill-table-wrapper">
+            <table class="drill-table">
+                <thead>
+                    <tr>
+                        <th>Employee ID</th>
+                        <th>Employee Name</th>
+                        <th>Department</th>
+                        <th>Designation</th>
+                        <th>Bench Days</th>
+                        <th>Duration</th>
+                    </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>
+
+       
+    `;
+}
+
+</script>
+
+</body>
+</html>
